@@ -1,13 +1,10 @@
-# Strict cargo-deny configuration (Gate 3: Dependency & Supply-Chain Audit)
+# Strict cargo-deny v2 configuration (Gate 3: Dependency & Supply-Chain Audit)
 # Place at workspace root as `deny.toml` and run `cargo deny check`.
-
-[graph]
-all-features = true
+# Feature selection is intentionally controlled by CLI flags (e.g. --all-features
+# or --features ...) so crates with mutually exclusive features are not broken.
 
 [advisories]
 version = 2
-db-path = "~/.cargo/advisory-db"
-db-urls = ["https://github.com/rustsec/advisory-db"]
 yanked = "deny"
 unmaintained = "workspace"
 
@@ -29,6 +26,8 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Allow path-only internal workspace dependencies without explicit version wildcards failing
+allow-wildcard-paths = true
 highlight = "all"
 
 [sources]

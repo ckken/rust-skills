@@ -1,18 +1,33 @@
-# Merge into your root Cargo.toml under [lints] (single crate)
-# or [workspace.lints] (workspace, with `lints.workspace = true` in each member).
+# Strict Cargo Lint Guardrails (Single Crate & Workspace variants)
+#
+# IMPORTANT FOR GOOGLE ANNEAL (Alpha):
+#   Anneal's Cargo manifest shortcut currently rejects `[lints]` / `[workspace.lints]`.
+#   If a crate is verified directly via Anneal's manifest shortcut, consult
+#   `modules/unsafe-verify.md` before adding `[lints]` to that specific crate.
+
+# ==============================================================================
+# OPTION A — Single Crate: paste directly into your crate's `Cargo.toml`
+# ==============================================================================
 
 [lints.rust]
-unsafe_code = "warn" # Set to "forbid" in crates that must never contain unsafe
+# For pure-safe crates, uncomment the line below to forbid all unsafe:
+# unsafe_code = "forbid"
+# For crates that intentionally isolate audited unsafe, rely on
+# `unsafe_op_in_unsafe_fn` + `clippy::undocumented_unsafe_blocks` instead of
+# `unsafe_code = "warn"` (which would be turned into an error by `-D warnings`).
+unsafe_op_in_unsafe_fn = "deny"
 missing_debug_implementations = "warn"
 unreachable_pub = "warn"
 unused_macro_rules = "warn"
 
 [lints.clippy]
-# Broad lint groups (lower priority so explicit denials below win)
+# Broad default group (lower priority so explicit denials below always win)
 all = { level = "warn", priority = -1 }
-pedantic = { level = "warn", priority = -1 }
 
-# Ironclad production panic & safety denials
+# Optional opt-in: enable pedantic only if your team wants strict style rules
+# pedantic = { level = "warn", priority = -1 }
+
+# Ironclad production panic & debug denials (tests allowed via clippy.toml)
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
@@ -20,18 +35,27 @@ todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
 
+# Required to activate `clippy.toml` thresholds
+fn_params_excessive_bools = "deny"
+cognitive_complexity = "warn"
+
 # Concurrency & unsafe hygiene
 await_holding_lock = "deny"
 await_holding_refcell_ref = "deny"
 undocumented_unsafe_blocks = "deny"
 multiple_unsafe_ops_per_block = "warn"
 
-# Numeric & error clarity
+# Numeric & resource safety
 indexing_slicing = "warn"
 lossy_float_literal = "deny"
 mem_forget = "deny"
 
-# Pragmatic pedantic relaxations (uncomment if noisy for your domain)
-module_name_repetitions = "allow"
-missing_errors_doc = "allow"
-missing_panics_doc = "allow"
+# ==============================================================================
+# OPTION B — Cargo Workspace:
+#   1. In the root `Cargo.toml`, replace `[lints.rust]` -> `[workspace.lints.rust]`
+#      and `[lints.clippy]` -> `[workspace.lints.clippy]`.
+#   2. In EVERY member crate's `Cargo.toml`, add:
+#
+#        [lints]
+#        workspace = true
+# ==============================================================================

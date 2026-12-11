@@ -1,6 +1,6 @@
 # Type-Driven Design, Error Layering & Async Safety
 
-Concrete templates for `rust-dev`.
+Concrete, compiler-verified templates for `modules/dev.md`.
 
 ## 1. Parse, Don't Validate (Newtype)
 
@@ -62,9 +62,14 @@ impl Session<Unauthenticated> {
 }
 
 impl Session<Authenticated> {
-    pub fn query(&self, sql: &str) -> (&str, &str) {
+    // Explicit distinct lifetimes because the tuple borrows from both `self` and `sql`.
+    pub fn query<'session, 'sql>(&'session self, sql: &'sql str) -> (&'session str, &'sql str) {
         // Cannot be called before authenticate() — enforced at compile time.
         (&self.endpoint, sql)
+    }
+
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 }
 ```
@@ -91,4 +96,5 @@ async fn send_metric(_len: usize) {}
 
 When writing a loop with `tokio::select!`:
 - Keep partial state in a buffer outside the future (e.g., `bytes::BytesMut`) instead of awaiting multi-step read+write futures that lose progress if another branch fires first.
-- Prefer cancellation-safe primitives (`mpsc::Receiver::recv`, `AsyncReadExt::read_buf`, `Notify::notified`) inside `select!` arms.
+- Prefer genuinely cancellation-safe primitives inside `select!` arms, such as `tokio::sync::mpsc::Receiver::recv` and `tokio::io::AsyncReadExt::read_buf`.
+- **Beware `tokio::sync::Notify::notified()`**: Dropping a `Notified` future inside `select!` loses your waiter's FIFO queue position (Tokio docs explicitly flag this as **not** cancel-safe for queue preservation). If you need to wait on `Notify` inside a `select!` loop, create and `tokio::pin!` the `notified()` future **outside** the loop and poll `&mut notified` across iterations until it completes.

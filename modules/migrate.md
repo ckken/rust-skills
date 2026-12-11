@@ -1,65 +1,88 @@
 # Module: Zero-Downtime Legacy-to-Rust Migration (`rust-anything`)
 
-Never perform a risky all-at-once "big rewrite" on a working multi-language codebase. Use the **`rust-anything`** separation-of-powers model: **you write the Rust implementation; the verification harness acts as the strict behavioral judge** that blocks shipping until parity matches 100%.
+Never perform a risky all-at-once "big rewrite" on a working multi-language codebase. Use the **`rust-anything`** separation-of-powers model: **you write the Rust implementation; the verification harness acts as the strict behavioral judge** that blocks shipping until parity matches on the recorded corpus.
 
-## 7-Step Incremental Loop
+## Supported Scope
 
-```text
-Analyze -> Record -> Bridge -> Port -> Diff -> Gate -> Lift
+- **Automatic `rust-anything` migration languages**: Python (`PyO3`), TypeScript / JavaScript (`napi-rs` / `wasm-bindgen`), Go (`cgo`), Ruby (`magnus`), Java (`JNI`), and C (`extern "C"`).
+- **C++ interop**: Not listed as an automatic `rust-anything` source language; use manual `cxx` / `extern "C"` bridging with the same golden-corpus differential parity loop below.
+
+---
+
+## Playbook A — Incremental Unit Replacement
+
+Use this loop for porting individual hot functions, parsers, codecs, or compute units with **zero downtime**:
+
+```bash
+# 1. Analyze repo & prioritize leaf units (compute hot paths, low side effects)
+rust-anything analyze <repo_dir>
+
+# 2. Scaffold Rust crate + host-language FFI bridge
+rust-anything bridge <repo_dir> <unit_spec>
+# For hot loops called repeatedly across FFI (where supported by host language):
+rust-anything bridge <repo_dir> <unit_spec> --batch
+
+# 3. Record golden behavior against the original runtime BEFORE porting
+#    Note: --pin-clock applies only to supported bridge modes and pins wall-clock
+#    time only (not locale or timezone — pin LC_ALL/TZ explicitly in the test env).
+rust-anything record <crate_dir> [--pin-clock]
+
+# 4. Implement unit semantics in <crate_dir>/src/port.rs (follow modules/dev.md;
+#    audit any bridge/FFI unsafe via modules/unsafe-verify.md)
+
+# 5. Replay recorded corpus against both legacy and Rust implementations
+rust-anything diff <crate_dir>
+
+# 6. Run migration parity gate + Rust four engineering gates
+rust-anything gate <crate_dir>
+bash "$SKILL_ROOT/scripts/rust-gate.sh" <crate_dir>
 ```
 
-### Step 1: Analyze & Prioritize (`analyze`)
-1. Run `rust-anything analyze` (or invoke the `analyze` MCP tool if `rust-anything mcp` is connected) on the legacy repository.
-2. Inspect the dependency graph, compute hot paths, and unit readiness scores.
-3. Pick **leaf units first** (pure functions, parsers, codecs, pricing/scoring engines, crypto/hashing, tight loops) with clean input/output contracts.
-4. Review [../references/migration-checklist.md](../references/migration-checklist.md) for risk boundaries and rollback toggles before editing.
+Before switching callers, verify [../references/migration-checklist.md](../references/migration-checklist.md) (rollback toggle, fallback rate, host test suite).
 
-### Step 2: Record Golden Behavior (`record` / `app_shadow`)
-1. Before writing Rust, capture real-world inputs, edge cases, fuzz inputs, and semantic traps against the original runtime using `rust-anything record` (or `app_shadow` for CLI/HTTP services).
-2. Capture **all observable behavior**:
-   - Return values & IEEE-754 floating-point quirks (`NaN`, `-0.0`, tolerance bounds)
-   - Thrown exceptions / error types / messages
-   - `stdout` / `stderr` side effects
-   - Non-determinism pinned via `--pin-clock` (timestamps, RNG seeds, locale/timezone)
-3. **Rule**: Never port a unit without a recorded behavioral oracle.
+---
 
-### Step 3: Scaffold Native Bridge (`bridge`)
-1. Generate the Rust crate and host-language FFI bridge via `rust-anything bridge` so callers keep invoking the exact same API with **zero downtime**.
-2. Pick the idiomatic bridge from [../references/bridge-matrix.md](../references/bridge-matrix.md):
-   - **Python** -> `PyO3` (`maturin`)
-   - **TypeScript / JavaScript** -> `napi-rs` (Node) or `wasm-bindgen` (Web/Edge)
-   - **Go** -> `cgo` (`extern "C"`)
-   - **Java** -> `JNI` (`jni` crate)
-   - **Ruby** -> `magnus`
-   - **C / C++** -> `extern "C"` (`cbindgen` / `cxx`)
-3. For tight loops called millions of times across FFI, use **batch crossing** (`codegen_batch` / slice APIs) so data crosses into Rust once and runs natively across cores (e.g., `rayon`).
+## Playbook B — Whole-App Lift (Pure Rust Binary)
 
-### Step 4: Port Unit Idiomatically (`src/port.rs`)
-1. Implement the unit in the scaffolded crate (`src/port.rs` and domain submodules).
-2. Translate **semantics, not line-by-line syntax**:
-   - Preserve exact legacy edge cases (Python floored division/modulo on negatives, JS/Java UTF-16 vs Rust UTF-8 string indexing, Go `nil` vs empty slices).
-   - Write panic-free, safe Rust following [./dev.md](./dev.md).
-   - Isolate FFI/pointer `unsafe` inside the bridge adapter and audit via [./unsafe-verify.md](./unsafe-verify.md).
+Only after unit ports and app boundaries are ready for full service/CLI takeover, execute the complete app-lift sequence:
 
-### Step 5: Differential Verification (`diff`)
-1. Replay every recorded case against both original and Rust implementations via `rust-anything diff`.
-2. Never silently "fix" legacy quirks unless explicitly approved; re-run until **100% behavioral parity** passes.
+```bash
+# 1. Record end-to-end CLI / HTTP behavior on the legacy app
+rust-anything app record <repo_dir>
 
-### Step 6: Engineering & Parity Gate (`gate`)
-1. Run `rust-anything gate` to verify parity and obligations.
-2. Run [./engineering-gates.md](./engineering-gates.md) (`../scripts/rust-gate.sh`) on the Rust crate.
-3. Confirm the host application's existing test suite passes with the Rust bridge active.
+# 2. Generate the Rust front-door entrypoint (CLI args / HTTP router)
+rust-anything app front-door <repo_dir>
 
-### Step 7: Whole-App Lift (`obligations --check` -> `app lift`)
-Once all targeted units pass without legacy fallbacks:
-1. Run `rust-anything obligations --check` to confirm 0 remaining unported obligations.
-2. Run `rust-anything app lift` to switch the bridged CLI or HTTP service into a standalone pure-Rust binary.
-3. Re-run shadow/integration tests and the four engineering gates.
+# 3. Wire ported Rust units into the front-door
+rust-anything app wire <repo_dir>
 
-## Fallback When `rust-anything` Is Absent
+# 4. Replay recorded traffic/invocations against the wired app
+rust-anything app replay <repo_dir>
+
+# 5. Confirm zero remaining unported obligations & lift to standalone pure Rust
+rust-anything obligations --check
+rust-anything app lift <repo_dir>
+
+# 6. Run full Rust engineering gates on the lifted workspace
+bash "$SKILL_ROOT/scripts/rust-gate.sh" <lifted_crate_dir>
+```
+
+---
+
+## Fallback When `rust-anything` Is Not Installed
 
 1. Report explicitly: `rust-anything: DEGRADED (not installed — using manual golden-parity harness)`.
-2. Preserve the same 7-step discipline: dump JSON golden fixtures from the original runtime (including errors & pinned clocks), scaffold the native bridge (`PyO3`/`napi-rs`/`cgo`/`JNI`/`magnus`), and replay all golden fixtures in Rust differential tests.
+2. Preserve the exact same behavioral-parity discipline manually:
+   - Record golden fixtures from the original runtime with pinned clock, `TZ=UTC`, `LC_ALL=C`, and **reversible typed encoding** for values that plain JSON corrupts (`NaN`, `±Infinity`, `-0.0`, arbitrary-precision BigInts, byte arrays, `undefined` vs `null`).
+   - Scaffold the native bridge (`PyO3` / `napi-rs` / `cgo` / `JNI` / `magnus` / `cxx`).
+   - Write a Rust differential test harness replaying all recorded fixtures and failing on any divergence.
+
+## Mandatory Migration Receipt
+
+Report honestly—never overclaim "100% equivalent everywhere":
+- **Recorded Corpus Parity**: `0 divergences across N recorded cases` (state float tolerance & pinned env)
+- **Remaining Obligations / Fallback Rate**: list any unported paths or host fallbacks still active
+- **Canary & Rollback Toggle**: name the feature flag / env switch and confirm rollback was tested
 
 ## References
 

@@ -1,5 +1,10 @@
-# Strict Clippy configuration inspired by ohmyrust
+# Strict Clippy configuration inspired by ohmyrust.
 # Place at workspace root as `clippy.toml`.
+#
+# IMPORTANT: Thresholds below ONLY take effect when their corresponding lints
+# are enabled in Cargo.toml `[lints.clippy]` (see `resources/Cargo.lints.toml`):
+#   - `max-fn-params-bools`            -> requires `fn_params_excessive_bools`
+#   - `cognitive-complexity-threshold` -> requires `cognitive_complexity`
 
 # Ban raw boolean parameters in functions — force descriptive enums instead.
 max-fn-params-bools = 0
@@ -15,5 +20,5 @@ cognitive-complexity-threshold = 20
 too-many-arguments-threshold = 7
 too-many-lines-threshold = 100
 
-# Encourage explicit safety documentation on all unsafe blocks.
+# Controls whether certain documentation lints (e.g. missing_errors_doc) inspect private items.
 check-private-items = false
