@@ -1,0 +1,19 @@
+# Strict Clippy configuration inspired by ohmyrust
+# Place at workspace root as `clippy.toml`.
+
+# Ban raw boolean parameters in functions — force descriptive enums instead.
+max-fn-params-bools = 0
+
+# Allow unwrap/expect/panic strictly inside unit tests, never in production code.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+
+# Keep functions focused and cognitive load bounded.
+cognitive-complexity-threshold = 20
+too-many-arguments-threshold = 7
+too-many-lines-threshold = 100
+
+# Encourage explicit safety documentation on all unsafe blocks.
+check-private-items = false

@@ -1,0 +1,37 @@
+# Merge into your root Cargo.toml under [lints] (single crate)
+# or [workspace.lints] (workspace, with `lints.workspace = true` in each member).
+
+[lints.rust]
+unsafe_code = "warn" # Set to "forbid" in crates that must never contain unsafe
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unused_macro_rules = "warn"
+
+[lints.clippy]
+# Broad lint groups (lower priority so explicit denials below win)
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# Ironclad production panic & safety denials
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+# Concurrency & unsafe hygiene
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "warn"
+
+# Numeric & error clarity
+indexing_slicing = "warn"
+lossy_float_literal = "deny"
+mem_forget = "deny"
+
+# Pragmatic pedantic relaxations (uncomment if noisy for your domain)
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
